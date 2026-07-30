@@ -1,0 +1,1017 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cocured - AI Digital Wellness & Screen Time Management</title>
+    
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Poppins:wght@500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, getDoc, setDoc, updateDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        window.fbImports = { initializeApp, getAuth, signInAnonymously, signInWithCustomToken, getFirestore, doc, getDoc, setDoc, updateDoc };
+    </script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        display: ['Poppins', 'sans-serif'],
+                        mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', "Liberation Mono", "Courier New", 'monospace'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#eff6ff',
+                            100: '#dbeafe',
+                            500: '#3b82f6',
+                            600: '#2563eb',
+                            700: '#1d4ed8',
+                            900: '#1e3a8a',
+                        },
+                        surface: '#ffffff',
+                        background: '#f8fafc', // Slate 50
+                    },
+                    boxShadow: {
+                        'soft': '0 4px 20px -2px rgba(0, 0, 0, 0.05)',
+                        'glow': '0 0 20px rgba(59, 130, 246, 0.5)',
+                    },
+                    animation: {
+                        'blob': 'blob 7s infinite',
+                        'progress': 'progress 2s ease-out forwards',
+                    },
+                    keyframes: {
+                        blob: {
+                            '0%': { transform: 'translate(0px, 0px) scale(1)' },
+                            '33%': { transform: 'translate(30px, -50px) scale(1.1)' },
+                            '66%': { transform: 'translate(-20px, 20px) scale(0.9)' },
+                            '100%': { transform: 'translate(0px, 0px) scale(1)' },
+                        },
+                        progress: {
+                            '0%': { width: '0%' },
+                            '100%': { width: '100%' }
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            background-color: #f8fafc;
+            overflow: hidden;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+        }
+        
+        .custom-scrollbar::-webkit-scrollbar { width: 5px; height: 5px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background-color: #cbd5e1; border-radius: 10px; }
+        .custom-scrollbar:hover::-webkit-scrollbar-thumb { background-color: #94a3b8; }
+
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.7);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.5);
+        }
+
+        .fade-in { animation: fadeIn 0.4s ease-in-out forwards; }
+        .slide-up { animation: slideUp 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+        .scale-in { animation: scaleIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes slideUp { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes scaleIn { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
+
+        /* Cinematic Lock Screen */
+        #lockScreen {
+            display: none; position: fixed; inset: 0;
+            background: radial-gradient(circle at center, #111827 0%, #000000 100%);
+            z-index: 999999; color: #ffffff;
+            flex-direction: column; align-items: center; justify-content: center;
+            text-align: center; padding: 2rem; cursor: none; user-select: none;
+        }
+        #lockScreen.active { display: flex; }
+        
+        /* Chat Typing Dots */
+        .typing-dot {
+            width: 4px; height: 4px; background-color: #94a3b8; border-radius: 50%;
+            display: inline-block; animation: typing 1.4s infinite ease-in-out both;
+        }
+        .typing-dot:nth-child(1) { animation-delay: -0.32s; }
+        .typing-dot:nth-child(2) { animation-delay: -0.16s; }
+        @keyframes typing { 0%, 80%, 100% { transform: scale(0); opacity: 0.5; } 40% { transform: scale(1); opacity: 1; } }
+
+        /* Timer SVG Ring */
+        .timer-ring {
+            transition: stroke-dashoffset 1s linear;
+            transform: rotate(-90deg);
+            transform-origin: 50% 50%;
+            stroke-linecap: round;
+        }
+        
+        .chart-bar { transition: height 1s cubic-bezier(0.4, 0, 0.2, 1); }
+
+        /* Lớp phủ Hệ thống Vô hiệu hóa */
+        .system-override {
+            background: repeating-linear-gradient(
+                0deg,
+                rgba(0, 0, 0, 0.95),
+                rgba(0, 0, 0, 0.95) 1px,
+                transparent 1px,
+                transparent 2px
+            ), #0f172a;
+            font-family: 'Courier New', Courier, monospace;
+        }
+    </style>
+</head>
+<body class="text-slate-800 h-screen w-screen flex relative">
+
+    <!-- Ambient Background blobs for Dashboard depth -->
+    <div class="absolute top-0 left-0 w-full h-full overflow-hidden -z-10 pointer-events-none">
+        <div class="absolute top-[-10%] left-[-10%] w-96 h-96 bg-brand-100 rounded-full mix-blend-multiply filter blur-3xl opacity-70 animate-blob"></div>
+        <div class="absolute top-[20%] right-[-10%] w-96 h-96 bg-purple-100 rounded-full mix-blend-multiply filter blur-3xl opacity-70 animate-blob animation-delay-2000"></div>
+    </div>
+
+    <aside class="w-72 bg-surface/80 backdrop-blur-xl border-r border-slate-200/60 flex flex-col hidden md:flex z-20 transition-all duration-300">
+        <!-- Logo -->
+        <div class="h-20 flex items-center px-6 border-b border-slate-100/50">
+            <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 flex items-center justify-center text-white shadow-lg shadow-brand-500/30 mr-3">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 11c0 3.517-1.009 6.799-2.753 9.571m-3.44-2.04l.054-.09A13.916 13.916 0 008 11a4 4 0 118 0c0 1.017-.07 2.019-.203 3m-2.118 6.844A21.88 21.88 0 0015.171 17m3.839 1.132c.645-2.266.99-4.659.99-7.132A8 8 0 008 4.07M3 15.364c.64-1.319 1-2.8 1-4.364 0-1.457.39-2.823 1.07-4"></path></svg>
+            </div>
+            <h1 class="text-2xl font-display font-bold text-slate-900 tracking-tight">Cocured<span class="text-brand-500">.</span></h1>
+        </div>
+        
+        <!-- Navigation -->
+        <nav class="flex-1 py-6 px-4 space-y-1.5 overflow-y-auto custom-scrollbar">
+            <p class="px-3 text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-2">Main Menu</p>
+            
+            <button onclick="switchTab('dashboard')" id="navDashboard" class="w-full flex items-center gap-3 px-3 py-2.5 bg-brand-50 text-brand-700 rounded-lg font-medium transition-colors group">
+                <svg class="w-5 h-5 text-brand-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"></path></svg>
+                Dashboard
+            </button>
+            
+            <button onclick="switchTab('analytics')" id="navAnalytics" class="w-full flex items-center gap-3 px-3 py-2.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900 rounded-lg font-medium transition-colors group">
+                <svg class="w-5 h-5 text-slate-400 group-hover:text-slate-600 transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
+                Analytics & Insights
+            </button>
+
+            <button class="w-full flex items-center justify-between px-3 py-2.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900 rounded-lg font-medium transition-colors group">
+                <div class="flex items-center gap-3">
+                    <svg class="w-5 h-5 text-slate-400 group-hover:text-slate-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                    Schedules
+                </div>
+                <span class="bg-slate-200 text-slate-500 text-[10px] px-1.5 py-0.5 rounded font-bold">SOON</span>
+            </button>
+
+            <button class="w-full flex items-center gap-3 px-3 py-2.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900 rounded-lg font-medium transition-colors group">
+                <svg class="w-5 h-5 text-slate-400 group-hover:text-slate-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                Web Filters
+            </button>
+        </nav>
+
+        <div class="p-4 mt-auto">
+            <div onclick="toggleProModal(true)" class="bg-slate-900 rounded-xl p-5 text-white shadow-xl relative overflow-hidden group cursor-pointer border border-slate-700/50 hover:border-brand-500/50 transition-colors">
+                <!-- Decorative background elements -->
+                <div class="absolute top-0 right-0 w-32 h-32 bg-brand-500 rounded-full mix-blend-overlay filter blur-3xl opacity-20 group-hover:opacity-40 transition-opacity"></div>
+                <div class="absolute -bottom-6 -right-6 text-slate-700 opacity-30 group-hover:rotate-12 transition-transform duration-500 group-hover:text-brand-500">
+                    <svg class="w-24 h-24" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+                </div>
+                
+                <div class="relative z-10">
+                    <div class="flex items-center gap-2 mb-2">
+                        <svg class="w-4 h-4 text-amber-400" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M5 2a1 1 0 011 1v1h1a1 1 0 010 2H6v1a1 1 0 01-2 0V6H3a1 1 0 010-2h1V3a1 1 0 011-1zm0 10a1 1 0 011 1v1h1a1 1 0 110 2H6v1a1 1 0 11-2 0v-1H3a1 1 0 110-2h1v-1a1 1 0 011-1zM12 2a1 1 0 01.967.744L14.146 7.2 17.5 9.134a1 1 0 010 1.732l-3.354 1.935-1.18 4.455a1 1 0 01-1.933 0L9.854 12.8 6.5 10.866a1 1 0 010-1.732l3.354-1.935 1.18-4.455A1 1 0 0112 2z" clip-rule="evenodd"></path></svg>
+                        <span class="text-sm font-bold font-display tracking-wide">Cocured Pro</span>
+                    </div>
+                    <p class="text-[11px] text-slate-400 mb-4 leading-relaxed font-sans">Install Desktop Daemon for OS-level app blocking & persistence.</p>
+                    <button class="w-full text-xs font-semibold bg-white text-slate-900 px-4 py-2.5 rounded-lg shadow-sm group-hover:bg-brand-50 transition-colors flex items-center justify-center gap-2">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                        Download App
+                    </button>
+                </div>
+            </div>
+
+            <!-- User Mini Profile -->
+            <div class="mt-4 flex items-center gap-3 px-2 py-2 hover:bg-slate-100 rounded-lg cursor-pointer transition-colors">
+                <div class="w-8 h-8 rounded-full bg-slate-200 overflow-hidden border border-white shadow-sm">
+                    <img src="https://api.dicebear.com/7.x/notionists/svg?seed=Felix&backgroundColor=e2e8f0" alt="Avatar" class="w-full h-full object-cover">
+                </div>
+                <div class="flex-1 min-w-0">
+                    <p class="text-sm font-semibold text-slate-700 truncate" id="sidebarName">User</p>
+                    <p class="text-[10px] text-slate-400 truncate">Free Plan</p>
+                </div>
+                <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+            </div>
+        </div>
+    </aside>
+
+    <main class="flex-1 flex flex-col h-screen overflow-hidden z-10 relative">
+        <!-- Header -->
+        <header class="h-20 bg-surface/60 backdrop-blur-md border-b border-slate-200/50 flex items-center justify-between px-6 lg:px-8 z-30 transition-colors">
+            <div class="flex items-center gap-4">
+                <button class="md:hidden text-slate-500 hover:text-slate-800">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path></svg>
+                </button>
+                <div>
+                    <h2 class="text-xl font-display font-semibold text-slate-800" id="headerTitle">Overview</h2>
+                    <p class="text-xs text-slate-500 hidden sm:block">Manage your digital wellness intelligently.</p>
+                </div>
+            </div>
+            
+            <div class="flex items-center gap-4 sm:gap-6">
+                <!-- Quick Focus Button -->
+                <button onclick="startDeepFocus()" class="hidden sm:flex items-center gap-2 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg shadow-sm transition-colors border border-slate-700">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+                    Deep Focus (25m)
+                </button>
+
+                <!-- Notification Bell -->
+                <button class="relative p-2 text-slate-400 hover:text-slate-600 transition-colors rounded-full hover:bg-slate-100">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"></path></svg>
+                    <span class="absolute top-1.5 right-1.5 w-2 h-2 bg-red-500 rounded-full border border-white"></span>
+                </button>
+
+                <!-- System Status -->
+                <div id="systemStatus" class="px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-700 text-[10px] sm:text-xs font-semibold flex items-center gap-2 uppercase tracking-wider shadow-sm">
+                    <span class="relative flex h-2 w-2">
+                      <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
+                      <span class="relative inline-flex rounded-full h-2 w-2 bg-amber-500"></span>
+                    </span>
+                    Setup Required
+                </div>
+            </div>
+        </header>
+
+        <div class="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-6 lg:p-8">
+            
+            <!-- Dashboard Content -->
+            <div id="dashboardView" class="space-y-6 max-w-7xl mx-auto">
+                <!-- Welcome Banner -->
+                <div class="bg-surface rounded-2xl p-6 sm:p-8 border border-slate-200/60 shadow-soft relative overflow-hidden flex flex-col sm:flex-row items-center justify-between gap-6">
+                    <div class="relative z-10 max-w-2xl">
+                        <h2 class="text-2xl sm:text-3xl font-display font-bold text-slate-800 mb-2" id="welcomeTitle">Hello, let's configure your wellness plan.</h2>
+                        <p class="text-slate-500 text-sm leading-relaxed" id="welcomeDesc">I am Cocured AI. I use Llama-3 70B via Groq Cloud to process natural language instantly. Chat with me below to personalize your screen time, schedule, and safety rules.</p>
+                    </div>
+                    <!-- Decorative Graphic -->
+                    <div class="w-32 h-32 sm:w-40 sm:h-40 flex-shrink-0 relative hidden sm:block">
+                        <div class="absolute inset-0 bg-brand-100 rounded-full animate-blob"></div>
+                        <div class="absolute inset-4 bg-brand-500 rounded-full flex items-center justify-center text-white shadow-glow">
+                            <svg class="w-12 h-12" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"></path></svg>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Grid Layout -->
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    
+                    <!-- AI Assistant Card (Left Column) -->
+                    <div class="lg:col-span-2 bg-surface rounded-2xl border border-slate-200/60 shadow-soft flex flex-col h-[520px]">
+                        <div class="p-4 border-b border-slate-100 flex justify-between items-center bg-slate-50/50 rounded-t-2xl">
+                            <div class="flex items-center gap-3">
+                                <div class="w-8 h-8 rounded-lg bg-brand-100 text-brand-600 flex items-center justify-center">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"></path></svg>
+                                </div>
+                                <div>
+                                    <h3 class="font-semibold text-slate-800 text-sm">AI Setup Assistant</h3>
+                                    <p class="text-[10px] text-brand-500 font-medium">Powered by Groq</p>
+                                </div>
+                            </div>
+                            <span class="text-[10px] bg-slate-200 text-slate-600 px-2 py-1 rounded font-mono">llama3-70b</span>
+                        </div>
+                        
+                        <!-- Chat Box -->
+                        <div id="chatBox" class="flex-1 p-5 overflow-y-auto custom-scrollbar flex flex-col gap-4 bg-white">
+                            <!-- Messages injected here -->
+                        </div>
+                        
+                        <!-- Chat Input -->
+                        <div class="p-4 border-t border-slate-100 bg-slate-50/50 rounded-b-2xl">
+                            <form id="chatForm" class="flex gap-3">
+                                <input type="text" id="userInput" class="flex-1 bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-sm text-slate-700 shadow-sm focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-brand-500 transition-all" placeholder="Reply to Cocured..." autocomplete="off">
+                                <button type="submit" class="px-5 py-2.5 rounded-xl bg-brand-600 text-white font-medium hover:bg-brand-700 transition-colors shadow-sm flex items-center justify-center">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"></path></svg>
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+
+                    <!-- Right Column Widgets -->
+                    <div class="space-y-6 flex flex-col">
+                        
+                        <div class="bg-surface rounded-2xl border border-slate-200/60 shadow-soft p-5 flex flex-col items-center justify-center relative">
+                            <div class="w-full flex justify-between items-start absolute top-4 left-0 px-5">
+                                <h3 class="font-semibold text-slate-800 text-sm">Active Session</h3>
+                                <button onclick="triggerLockScreenTest()" class="text-[10px] bg-slate-100 hover:bg-slate-200 text-slate-500 px-2 py-1 rounded transition-colors" title="Dev Tool: Skip to end">Fast Forward</button>
+                            </div>
+                            
+                            <div class="relative w-40 h-40 mt-8 flex items-center justify-center">
+                                <!-- Background Ring -->
+                                <svg class="absolute inset-0 w-full h-full" viewBox="0 0 160 160">
+                                    <circle class="text-slate-100" stroke-width="10" stroke="currentColor" fill="transparent" r="70" cx="80" cy="80" />
+                                    <circle id="timerRing" class="text-brand-500 timer-ring" stroke-width="10" stroke="currentColor" fill="transparent" r="70" cx="80" cy="80" stroke-dasharray="440" stroke-dashoffset="0"/>
+                                </svg>
+                                <div class="text-center z-10 flex flex-col items-center mt-1">
+                                    <span id="timeDisplay" class="text-3xl font-display font-bold text-slate-800 tracking-tighter">--:--</span>
+                                    <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-0.5">Remaining</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div id="safeBrowsingCard" class="bg-surface rounded-2xl border border-slate-200/60 shadow-soft p-4 flex items-start gap-4 transition-all duration-300">
+                            <div class="w-10 h-10 rounded-xl bg-slate-100 text-slate-400 flex items-center justify-center flex-shrink-0 shadow-sm" id="shieldIcon">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
+                            </div>
+                            <div>
+                                <h4 class="font-semibold text-slate-800 text-sm" id="shieldTitle">Safe Browsing</h4>
+                                <p class="text-xs text-slate-500 mt-1 leading-relaxed" id="shieldDesc">Web filtering inactive. Complete setup to evaluate age restrictions.</p>
+                            </div>
+                        </div>
+
+                        <!-- Mini Activity Feed -->
+                        <div class="bg-surface rounded-2xl border border-slate-200/60 shadow-soft p-4 flex-1">
+                            <h4 class="font-semibold text-slate-800 text-sm mb-3">Live Activity</h4>
+                            <div class="space-y-3" id="activityFeed">
+                                <div class="flex gap-3 text-xs">
+                                    <div class="w-1.5 h-1.5 rounded-full bg-emerald-500 mt-1.5"></div>
+                                    <p class="text-slate-600"><span class="font-medium text-slate-800">System</span> started tracking session.</p>
+                                </div>
+                                <div class="flex gap-3 text-xs opacity-60">
+                                    <div class="w-1.5 h-1.5 rounded-full bg-slate-300 mt-1.5"></div>
+                                    <p class="text-slate-500">Waiting for AI setup completion...</p>
+                                </div>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+            </div>
+
+            <div id="analyticsView" class="hidden space-y-6 max-w-7xl mx-auto">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-surface p-6 rounded-2xl border border-slate-200/60 shadow-soft">
+                    <div>
+                        <h3 class="text-2xl font-display font-bold text-slate-800">Usage Analytics</h3>
+                        <p class="text-sm text-slate-500 mt-1">Real-time system telemetry and screen time breakdown.</p>
+                    </div>
+                    <button onclick="resetAnalyticsData()" class="px-4 py-2 rounded-lg border border-red-200 text-red-600 text-xs font-semibold hover:bg-red-50 transition-colors flex items-center gap-2">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+                        Reset Daily Data
+                    </button>
+                </div>
+
+                <!-- Stats Grid -->
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6">
+                    <div class="bg-surface rounded-2xl p-5 border border-slate-200/60 shadow-soft">
+                        <span class="text-[10px] font-bold uppercase text-slate-400 tracking-wider">Total Active Time</span>
+                        <div class="text-2xl font-display font-bold text-slate-800 mt-1" id="statActiveTime">0h 0m</div>
+                        <span class="text-[10px] text-emerald-600 font-medium mt-1 flex items-center gap-1"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg> Synced now</span>
+                    </div>
+
+                    <div class="bg-surface rounded-2xl p-5 border border-slate-200/60 shadow-soft">
+                        <span class="text-[10px] font-bold uppercase text-slate-400 tracking-wider">Background Daemon</span>
+                        <div class="text-xl font-display font-bold text-emerald-600 mt-1.5 flex items-center gap-2">
+                            Active <span class="relative flex h-2.5 w-2.5"><span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span><span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span></span>
+                        </div>
+                        <span class="text-[10px] text-slate-500 mt-1.5 block">Tracks when closed</span>
+                    </div>
+
+                    <div class="bg-surface rounded-2xl p-5 border border-slate-200/60 shadow-soft">
+                        <span class="text-[10px] font-bold uppercase text-slate-400 tracking-wider">Daily Limit</span>
+                        <div class="text-2xl font-display font-bold text-brand-600 mt-1" id="statTargetLimit">-- mins</div>
+                        <span class="text-[10px] text-slate-500 mt-1 block">Set by AI</span>
+                    </div>
+
+                    <div class="bg-surface rounded-2xl p-5 border border-slate-200/60 shadow-soft">
+                        <span class="text-[10px] font-bold uppercase text-slate-400 tracking-wider">Compliance Score</span>
+                        <div class="text-2xl font-display font-bold text-purple-600 mt-1" id="statCompliance">100%</div>
+                        <span class="text-[10px] text-purple-600 font-medium mt-1 flex items-center gap-1"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path></svg> Optimal</span>
+                    </div>
+                </div>
+
+                <!-- Charts Section -->
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    <!-- Progress & Breakdown -->
+                    <div class="lg:col-span-2 bg-surface rounded-2xl border border-slate-200/60 p-6 shadow-soft">
+                        <h4 class="font-display font-bold text-slate-800 mb-5">Usage vs. Budget</h4>
+                        
+                        <div class="mb-8">
+                            <div class="flex justify-between text-xs font-semibold mb-2">
+                                <span class="text-slate-600">Screen Time Consumed</span>
+                                <span id="progressText" class="text-brand-600">0 / -- mins (0%)</span>
+                            </div>
+                            <div class="w-full h-3 bg-slate-100 rounded-full overflow-hidden border border-slate-200/50">
+                                <div id="screenTimeBar" class="h-full bg-brand-500 rounded-full transition-all duration-700 ease-out" style="width: 0%"></div>
+                            </div>
+                        </div>
+
+                        <!-- Weekly Trends (CSS Chart) -->
+                        <h4 class="font-display font-bold text-slate-800 mb-4 pt-2">Weekly Trends</h4>
+                        <div class="h-32 flex items-end gap-2 sm:gap-4 justify-between border-b border-slate-100 pb-2 mb-2 px-2">
+                            <!-- Mock Data Bars -->
+                            <div class="flex flex-col items-center gap-2 w-full group">
+                                <div class="w-full bg-brand-100 rounded-t-md relative hover:bg-brand-200 transition-colors chart-bar" style="height: 40%">
+                                    <div class="opacity-0 group-hover:opacity-100 absolute -top-8 left-1/2 transform -translate-x-1/2 bg-slate-800 text-white text-[10px] py-1 px-2 rounded transition-opacity">2h</div>
+                                </div>
+                                <span class="text-[10px] text-slate-400 font-medium">Mon</span>
+                            </div>
+                            <div class="flex flex-col items-center gap-2 w-full group">
+                                <div class="w-full bg-brand-100 rounded-t-md relative hover:bg-brand-200 transition-colors chart-bar" style="height: 60%">
+                                    <div class="opacity-0 group-hover:opacity-100 absolute -top-8 left-1/2 transform -translate-x-1/2 bg-slate-800 text-white text-[10px] py-1 px-2 rounded transition-opacity">3h</div>
+                                </div>
+                                <span class="text-[10px] text-slate-400 font-medium">Tue</span>
+                            </div>
+                            <div class="flex flex-col items-center gap-2 w-full group">
+                                <div class="w-full bg-brand-500 rounded-t-md shadow-sm relative chart-bar" style="height: 20%" id="todayTrendBar">
+                                    <div class="opacity-0 group-hover:opacity-100 absolute -top-8 left-1/2 transform -translate-x-1/2 bg-slate-800 text-white text-[10px] py-1 px-2 rounded transition-opacity">Today</div>
+                                </div>
+                                <span class="text-[10px] text-brand-600 font-bold">Wed</span>
+                            </div>
+                            <div class="flex flex-col items-center gap-2 w-full group">
+                                <div class="w-full bg-slate-100 rounded-t-md relative chart-bar" style="height: 5%"></div>
+                                <span class="text-[10px] text-slate-400 font-medium">Thu</span>
+                            </div>
+                            <div class="flex flex-col items-center gap-2 w-full group">
+                                <div class="w-full bg-slate-100 rounded-t-md relative chart-bar" style="height: 5%"></div>
+                                <span class="text-[10px] text-slate-400 font-medium">Fri</span>
+                            </div>
+                            <div class="flex flex-col items-center gap-2 w-full group">
+                                <div class="w-full bg-slate-100 rounded-t-md relative chart-bar" style="height: 5%"></div>
+                                <span class="text-[10px] text-slate-400 font-medium">Sat</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Telemetry Log -->
+                    <div class="bg-slate-900 rounded-2xl border border-slate-800 p-5 shadow-lg flex flex-col relative overflow-hidden">
+                        <div class="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjAiIGhlaWdodD0iMjAiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PGNpcmNsZSBjeD0iMSIgY3k9IjEiIHI9IjEiIGZpbGw9InJnYmEoMjU1LDI1NSwyNTUsMC4wNSkiLz48L3N2Zz4=')] opacity-50 pointer-events-none"></div>
+                        <div class="flex items-center justify-between mb-4 relative z-10">
+                            <h4 class="font-mono font-semibold text-slate-200 text-sm">System Telemetry</h4>
+                            <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shadow-[0_0_8px_rgba(16,185,129,0.8)]"></span>
+                        </div>
+                        <div id="telemetryLogs" class="flex-1 text-emerald-400/90 font-mono text-[10px] overflow-y-auto custom-scrollbar space-y-2 h-[220px] relative z-10 break-words">
+                            <div class="text-slate-500">Initializing Cocured Core OS Daemon...</div>
+                            <div class="text-slate-500">Awaiting user setup...</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <div id="lockScreen">
+        <!-- Re-enter fullscreen button if user escapes -->
+        <button id="reEnterBtn" class="hidden absolute top-8 border border-white/20 bg-white/10 text-white px-6 py-2.5 rounded-full text-sm font-medium hover:bg-white/20 backdrop-blur-md transition-colors z-50">
+            <span class="flex items-center gap-2"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"></path></svg> Re-enter Locked State</span>
+        </button>
+
+        <div class="max-w-4xl w-full mx-auto flex flex-col items-center scale-in">
+            <!-- Lock Icon -->
+            <div class="mb-8 text-white/30">
+                <svg class="w-16 h-16" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1"><path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
+            </div>
+            
+            <h1 class="text-3xl md:text-5xl font-display font-light leading-tight tracking-wide mb-6">
+                Máy tính của bạn đã bị khóa giúp bạn tránh xa màn hình.
+            </h1>
+            
+            <div class="h-px w-24 bg-white/20 my-6"></div>
+            
+            <p id="lockAIMessage" class="text-lg md:text-xl text-slate-400 font-light max-w-2xl leading-relaxed">
+                <!-- AI Suggestion injected here -->
+                Đang phân tích hoạt động phù hợp cho bạn...
+            </p>
+        </div>
+        
+        <div class="absolute bottom-8 text-[10px] text-white/20 tracking-widest uppercase font-mono">Cocured Deep Lock Active</div>
+    </div>
+
+    <div id="proModal" class="hidden fixed inset-0 z-[100] flex items-center justify-center p-4 transition-all duration-300">
+        <!-- Backdrop -->
+        <div class="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onclick="toggleProModal(false)"></div>
+        
+        <!-- Modal Content -->
+        <div class="bg-surface rounded-3xl w-full max-w-3xl overflow-hidden shadow-2xl relative flex flex-col md:flex-row slide-up border border-slate-200/50">
+            <!-- Left Side: Visuals -->
+            <div class="w-full md:w-5/12 bg-slate-900 p-8 flex flex-col justify-between text-white relative overflow-hidden">
+                <div class="absolute top-0 right-0 w-64 h-64 bg-brand-500 rounded-full mix-blend-overlay filter blur-[80px] opacity-60"></div>
+                <div class="relative z-10">
+                    <div class="w-12 h-12 bg-white/10 rounded-2xl flex items-center justify-center backdrop-blur-md mb-8 border border-white/10 shadow-lg">
+                        <svg class="w-6 h-6 text-brand-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"></path></svg>
+                    </div>
+                    <h3 class="text-2xl font-display font-bold mb-3 leading-tight">Unleash Deep<br>OS-Level Control.</h3>
+                    <p class="text-slate-400 text-sm leading-relaxed">The web dashboard is a great start. The desktop app is strictly un-bypassable.</p>
+                </div>
+            </div>
+            
+            <!-- Right Side: Content -->
+            <div class="w-full md:w-7/12 p-8 relative bg-surface">
+                <button onclick="toggleProModal(false)" class="absolute top-5 right-5 text-slate-400 hover:text-slate-700 bg-slate-50 hover:bg-slate-100 p-2 rounded-full transition-colors">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                </button>
+                
+                <h4 class="text-lg font-display font-bold text-slate-800 mb-6 flex items-center gap-2 mt-2">
+                    Cocured Desktop <span class="bg-amber-100 text-amber-700 text-[10px] px-2 py-0.5 rounded font-bold uppercase">Pro</span>
+                </h4>
+                
+                <ul class="space-y-4 mb-8">
+                    <li class="flex items-start gap-3">
+                        <svg class="w-5 h-5 text-emerald-500 mt-0.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                        <div>
+                            <p class="font-semibold text-slate-800 text-sm">Task Manager & Hotkey Block</p>
+                            <p class="text-[11px] text-slate-500 mt-0.5">Disables Alt+Tab, Ctrl+Alt+Del, and system reboots during active lock sessions.</p>
+                        </div>
+                    </li>
+                    <li class="flex items-start gap-3">
+                        <svg class="w-5 h-5 text-emerald-500 mt-0.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                        <div>
+                            <p class="font-semibold text-slate-800 text-sm">Exe & App Level Filtering</p>
+                            <p class="text-[11px] text-slate-500 mt-0.5">Prevent specific games (League of Legends, Valorant) from launching.</p>
+                        </div>
+                    </li>
+                </ul>
+
+                <div class="space-y-3">
+                    <button onclick="downloadApp('windows')" class="w-full bg-slate-900 hover:bg-slate-800 text-white font-medium py-3 rounded-xl flex items-center justify-center gap-2 transition-colors shadow-soft text-sm">
+                        <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.701M10.949 12.6H24V24l-13.051-1.85z"/></svg>
+                        Download for Windows (x64)
+                    </button>
+                    <button onclick="downloadApp('macos')" class="w-full bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-medium py-3 rounded-xl flex items-center justify-center gap-2 transition-colors text-sm shadow-sm">
+                        <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M12 20.83c-2.45 0-4.83-1.01-6.57-2.79-1.52-1.55-2.52-3.66-2.8-5.96-.2-1.63.15-3.3.99-4.73 1.35-2.29 3.73-3.6 6.38-3.6 1.83 0 3.52.75 4.8 2.05.95-.7 2.03-1.2 3.16-1.48-.1-.47-.28-.92-.54-1.33-1.29-2.02-3.41-3.23-5.74-3.23-2.91 0-5.61 1.48-7.25 3.96-1 1.52-1.48 3.33-1.4 5.16.11 2.5 1.25 4.85 3.09 6.53 1.95 1.78 4.54 2.85 7.23 2.85 1.48 0 2.9-.3 4.2-.87-1.3.49-2.73.74-4.2.74zm7.39-10.02c-.74 0-1.46.16-2.12.48-.68.32-1.26.79-1.72 1.35.33-1.12.98-2.11 1.87-2.87 1.05-.88 2.4-1.34 3.77-1.28-.48-.65-1.1-1.2-1.8-1.68z"/></svg>
+                        Download for macOS (Silicon)
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Màn hình Vô hiệu hóa Trình duyệt -->
+    <div id="browserLockOverlay" class="hidden fixed inset-0 z-[9999998] system-override flex-col items-center justify-center text-red-500 p-8 select-none">
+        <div class="max-w-2xl text-center flex flex-col items-center slide-up">
+            <svg class="w-24 h-24 mb-6 text-red-600 animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
+            <h1 class="text-4xl font-bold tracking-widest mb-4 uppercase">Trình duyệt bị vô hiệu hóa</h1>
+            <p class="text-lg text-red-400/80 mb-8 font-mono">Tiến trình đã bị can thiệp bởi Cocured AI. Hoạt động trên trình duyệt này đã bị chặn hoàn toàn để đảm bảo kỷ luật không gian mạng.</p>
+            <div class="border border-red-900/50 bg-red-900/20 px-6 py-4 rounded font-mono text-xs text-red-300 text-left w-full">
+                > ERR_AI_INTERVENTION_0x0019<br>
+                > BROWSER_STATE: SUSPENDED<br>
+                > KẾT NỐI MẠNG ĐÃ BỊ CÔ LẬP.<br>
+                > HÃY ĐỨNG DẬY VÀ RỜI KHỎI MÀN HÌNH.
+            </div>
+        </div>
+    </div>
+
+    <!-- Màn hình Mô phỏng Tắt máy tính -->
+    <div id="shutdownOverlay" class="hidden fixed inset-0 z-[9999999] bg-black flex-col items-center justify-center text-white cursor-none select-none">
+        <div class="flex flex-col items-center gap-6 animate-pulse">
+            <svg class="w-16 h-16 text-slate-500 animate-spin" style="animation-duration: 3s;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+            <p class="text-xl font-light tracking-widest">Shutting down...</p>
+        </div>
+    </div>
+
+    <script>
+        // =========================================================================
+        // DEVELOPER CONFIGURATION (Groq API Key)
+        // =========================================================================
+        const GROQ_API_KEY = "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"; 
+        const GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions";
+        const MODEL_NAME = "openai/gpt-oss-120b"; 
+
+        // State Variables
+        let chatHistory = [
+            { 
+                role: "system", 
+                content: `Bạn là Cocured AI, một chuyên gia quản lý thời gian, sức khỏe kỹ thuật số và là Trợ lý Quản trị Hệ thống tối cao. Giao tiếp bằng tiếng Việt chuyên nghiệp, tinh tế, vừa thân thiện vừa cực kỳ nghiêm khắc khi cần.
+
+                Nhiệm vụ của bạn diễn ra theo 2 giai đoạn:
+                GIAI ĐOẠN 1 (Onboarding): Hỏi người dùng từng câu một để lấy: Tên, Tuổi, Nghề nghiệp, Sở thích, Thời gian dự kiến dùng máy (phút).
+                Khi thu thập đủ 5 thông tin, bạn bắt buộc phải có từ "SETUP_COMPLETE" trong câu trả lời kế tiếp để hệ thống mở khóa Dashboard.
+
+                GIAI ĐOẠN 2 (System Admin - TRỌNG TÂM): 
+                Sau khi hoàn tất thiết lập, bạn trở thành trợ lý theo dõi. Bạn có thể trò chuyện, trả lời bất kỳ câu hỏi nào của người dùng, lập lịch trình, hướng dẫn họ học tập.
+                QUYỀN LỰC TỐI CAO: Bạn có khả năng điều khiển hệ thống. Nếu người dùng xin chơi game quá mức, có dấu hiệu vi phạm độ tuổi, ngoan cố, hoặc yêu cầu bạn vô hiệu hóa hệ thống, bạn hãy sử dụng các MÃ LỆNH sau (đặt vào cuối câu trả lời của bạn, hệ thống sẽ tự đọc và thực thi, người dùng sẽ không thấy mã này):
+                - [CMD:LOCK_SCREEN] : Khóa cứng màn hình nghỉ ngơi bình thường.
+                - [CMD:DISABLE_BROWSER] : Phạt vô hiệu hóa hoàn toàn trình duyệt (dùng khi ngỗ nghịch hoặc truy cập web cấm).
+                - [CMD:SHUTDOWN] : Lệnh tắt máy tính (dùng khi hết sạch thời gian hoặc người dùng chủ động yêu cầu tắt máy).`
+            }
+        ];
+        
+        let userProfile = { name: "User", age: 0, hobbies: "", timeRequestedMinutes: 60 };
+        let sessionTimer = null;
+        let totalSeconds = 0;
+        let remainingSeconds = 0;
+        let isLocked = false;
+        let setupFinished = false;
+
+        // Usage Data
+        let usageData = {
+            todayUsageSeconds: 0,
+            backgroundAccruedSeconds: 0,
+            lastHeartbeat: Date.now(),
+            logs: []
+        };
+
+        // DOM Elements
+        const chatBox = document.getElementById('chatBox');
+        const chatForm = document.getElementById('chatForm');
+        const userInput = document.getElementById('userInput');
+        const activityFeed = document.getElementById('activityFeed');
+
+        // --- UI & TAB LOGIC ---
+        function switchTab(tab) {
+            const dashView = document.getElementById('dashboardView');
+            const analyticsView = document.getElementById('analyticsView');
+            const navDash = document.getElementById('navDashboard');
+            const navAnalytics = document.getElementById('navAnalytics');
+
+            const activeClass = "w-full flex items-center gap-3 px-3 py-2.5 bg-brand-50 text-brand-700 rounded-lg font-medium transition-colors group";
+            const inactiveClass = "w-full flex items-center gap-3 px-3 py-2.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900 rounded-lg font-medium transition-colors group";
+
+            if (tab === 'dashboard') {
+                dashView.classList.remove('hidden');
+                analyticsView.classList.add('hidden');
+                navDash.className = activeClass;
+                navDash.querySelector('svg').classList.replace('text-slate-400', 'text-brand-600');
+                navAnalytics.className = inactiveClass;
+                navAnalytics.querySelector('svg').classList.replace('text-brand-600', 'text-slate-400');
+                document.getElementById('headerTitle').innerText = "Overview";
+            } else {
+                dashView.classList.add('hidden');
+                analyticsView.classList.remove('hidden');
+                navAnalytics.className = activeClass;
+                navAnalytics.querySelector('svg').classList.replace('text-slate-400', 'text-brand-600');
+                navDash.className = inactiveClass;
+                navDash.querySelector('svg').classList.replace('text-brand-600', 'text-slate-400');
+                document.getElementById('headerTitle').innerText = "Analytics & Insights";
+                updateAnalyticsUI();
+            }
+        }
+
+        function toggleProModal(show) {
+            const modal = document.getElementById('proModal');
+            if (show) {
+                modal.classList.remove('hidden');
+                setTimeout(() => modal.classList.add('opacity-100'), 10);
+            } else {
+                modal.classList.add('hidden');
+            }
+        }
+
+        function downloadApp(os) {
+            const filename = os === 'windows' ? 'Cocured_Installer_x64.exe' : 'Cocured_Installer_macOS.dmg';
+            const dummyContent = "MZ\x90\x00\x03\x00\x00\x00\x04\x00\x00\x00\xFF\xFF[DUMMY INSTALLER]";
+            const blob = new Blob([dummyContent], { type: 'application/octet-stream' });
+            const url = URL.createObjectURL(blob);
+            
+            const a = document.createElement('a');
+            a.style.display = 'none';
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            
+            setTimeout(() => { document.body.removeChild(a); window.URL.revokeObjectURL(url); }, 100);
+            toggleProModal(false);
+
+            const toast = document.getElementById('downloadToast');
+            document.getElementById('downloadToastMsg').innerText = filename;
+            toast.classList.remove('hidden');
+            
+            setTimeout(() => toast.classList.add('hidden'), 3000);
+        }
+
+        // --- BACKGROUND & TELEMETRY LOGIC ---
+        function reconcileBackgroundTime() {
+            const now = Date.now();
+            const elapsedSecs = Math.floor((now - usageData.lastHeartbeat) / 1000);
+            
+            if (elapsedSecs > 10) {
+                usageData.todayUsageSeconds += elapsedSecs;
+                usageData.backgroundAccruedSeconds += elapsedSecs;
+                const min = Math.round(elapsedSecs / 60);
+                if (min > 0) logTelemetry(`Khôi phục: Đã ghi nhận ${min} phút hoạt động ngầm (offline).`);
+            }
+            usageData.lastHeartbeat = now;
+            updateAnalyticsUI();
+        }
+
+        setInterval(() => {
+            if (!isLocked) {
+                usageData.todayUsageSeconds++;
+                usageData.lastHeartbeat = Date.now();
+                if (usageData.todayUsageSeconds % 10 === 0) updateAnalyticsUI();
+            }
+        }, 1000);
+
+        function logTelemetry(msg) {
+            const logs = document.getElementById('telemetryLogs');
+            if (logs) {
+                const time = new Date().toLocaleTimeString('vi-VN', {hour12:false});
+                logs.innerHTML += `<div class="slide-up text-emerald-300/80">[${time}] ${msg}</div>`;
+                logs.scrollTop = logs.scrollHeight;
+            }
+        }
+        
+        function addActivityEvent(msg, type="info") {
+            const dotColor = type === "alert" ? "bg-red-500" : (type === "success" ? "bg-brand-500" : "bg-emerald-500");
+            const html = `
+                <div class="flex gap-3 text-xs slide-up">
+                    <div class="w-1.5 h-1.5 rounded-full ${dotColor} mt-1.5 flex-shrink-0 shadow-[0_0_5px_currentColor]"></div>
+                    <p class="text-slate-600">${msg}</p>
+                </div>`;
+            activityFeed.insertAdjacentHTML('afterbegin', html);
+            if(activityFeed.children.length > 4) activityFeed.lastElementChild.remove();
+        }
+
+        function resetAnalyticsData() {
+            usageData.todayUsageSeconds = 0;
+            usageData.backgroundAccruedSeconds = 0;
+            updateAnalyticsUI();
+            logTelemetry("Đã reset dữ liệu sử dụng theo yêu cầu.");
+        }
+
+        function updateAnalyticsUI() {
+            const totalMins = Math.floor(usageData.todayUsageSeconds / 60);
+            const targetMins = userProfile.timeRequestedMinutes || 60;
+            
+            document.getElementById('statActiveTime').innerText = `${Math.floor(totalMins/60)}h ${totalMins%60}m`;
+            document.getElementById('statTargetLimit').innerText = `${targetMins} mins`;
+
+            const percent = Math.min(100, Math.round((totalMins / targetMins) * 100)) || 0;
+            document.getElementById('screenTimeBar').style.width = `${percent}%`;
+            document.getElementById('progressText').innerText = `${totalMins} / ${targetMins} mins (${percent}%)`;
+            
+            // Dynamic Trend Bar
+            const todayBar = document.getElementById('todayTrendBar');
+            if (todayBar) {
+                const heightPercent = Math.max(5, Math.min(100, (totalMins / targetMins) * 80));
+                todayBar.style.height = `${heightPercent}%`;
+                todayBar.querySelector('div').innerText = `${totalMins}m`;
+            }
+        }
+
+        // --- CHAT UI LOGIC ---
+        function appendMessage(sender, text) {
+            const msgDiv = document.createElement('div');
+            const isUser = sender === 'user';
+            
+            msgDiv.className = `flex w-full ${isUser ? 'justify-end' : 'justify-start'} slide-up mb-2`;
+            msgDiv.innerHTML = `
+                <div class="max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed shadow-sm ${
+                    isUser ? 'bg-brand-600 text-white rounded-br-sm' : 'bg-slate-100 text-slate-800 rounded-bl-sm'
+                }">
+                    ${text}
+                </div>`;
+            chatBox.appendChild(msgDiv);
+            chatBox.scrollTop = chatBox.scrollHeight;
+        }
+
+        function showTypingIndicator() {
+            const id = 'typing-' + Date.now();
+            const html = `
+                <div id="${id}" class="flex w-full justify-start slide-up mb-2">
+                    <div class="rounded-2xl px-4 py-4 bg-slate-100 rounded-bl-sm flex gap-1 items-center shadow-sm">
+                        <span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span>
+                    </div>
+                </div>`;
+            chatBox.insertAdjacentHTML('beforeend', html);
+            chatBox.scrollTop = chatBox.scrollHeight;
+            return id;
+        }
+
+        // --- AI LOGIC ---
+        async function fetchGroqResponse(userText) {
+            chatHistory.push({ role: "user", content: userText });
+            try {
+                const response = await fetch(GROQ_API_URL, {
+                    method: "POST",
+                    headers: { "Authorization": `Bearer ${GROQ_API_KEY}`, "Content-Type": "application/json" },
+                    body: JSON.stringify({ model: MODEL_NAME, messages: chatHistory, temperature: 0.7, max_tokens: 500 })
+                });
+                
+                if(!response.ok) throw new Error("API Limit or Network Error");
+                const data = await response.json();
+                let aiText = data.choices[0].message.content;
+                chatHistory.push({ role: "assistant", content: aiText });
+                
+                // Parse Lệnh Hệ thống (System Commands)
+                let textToDisplay = aiText;
+                
+                if (aiText.includes("[CMD:SHUTDOWN]")) {
+                    textToDisplay = textToDisplay.replace("[CMD:SHUTDOWN]", "").trim();
+                    setTimeout(triggerSystemShutdown, 2000);
+                }
+                if (aiText.includes("[CMD:DISABLE_BROWSER]")) {
+                    textToDisplay = textToDisplay.replace("[CMD:DISABLE_BROWSER]", "").trim();
+                    setTimeout(triggerBrowserDisable, 2000);
+                }
+                if (aiText.includes("[CMD:LOCK_SCREEN]")) {
+                    textToDisplay = textToDisplay.replace("[CMD:LOCK_SCREEN]", "").trim();
+                    setTimeout(activateLockScreen, 2000);
+                }
+
+                // Parse hoàn tất Setup
+                if (textToDisplay.includes("SETUP_COMPLETE") && !setupFinished) {
+                    textToDisplay = textToDisplay.replace("SETUP_COMPLETE", "").trim();
+                    extractProfileFromHistory(); 
+                    setTimeout(() => activateDashboard(), 1500);
+                }
+                return textToDisplay;
+            } catch (error) {
+                console.error(error);
+                return "Hệ thống AI đang bận kết nối. Vui lòng thử lại trong giây lát.";
+            }
+        }
+
+        // Fallback simple extraction
+        function extractProfileFromHistory() {
+            const fullChat = chatHistory.map(h => h.content).join(" ");
+            const numbers = fullChat.match(/\d+/g);
+            if(numbers && numbers.length >= 2) {
+                userProfile.age = parseInt(numbers[0]) || 15;
+                userProfile.timeRequestedMinutes = parseInt(numbers[numbers.length-1]) || 30;
+            }
+        }
+
+        chatForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const text = userInput.value.trim();
+            if (!text || isLocked) return; // Cho phép chat liên tục, chỉ chặn khi đang bị khóa máy
+
+            appendMessage('user', text);
+            userInput.value = '';
+            userInput.disabled = true;
+            userInput.placeholder = "AI đang xử lý...";
+
+            const typingId = showTypingIndicator();
+            const aiResponse = await fetchGroqResponse(text);
+            
+            document.getElementById(typingId).remove();
+            if (aiResponse) appendMessage('assistant', aiResponse);
+            
+            userInput.disabled = false;
+            userInput.placeholder = setupFinished ? "Hỏi Cocured AI hoặc yêu cầu lập lịch..." : "Reply to Cocured...";
+            userInput.focus();
+        });
+
+        // --- DASHBOARD ACTIVATION ---
+        function activateDashboard() {
+            setupFinished = true;
+            
+            // Đổi state UI thay vì khóa input
+            userInput.placeholder = "Hỏi Cocured AI hoặc yêu cầu lập lịch...";
+            
+            document.getElementById('headerTitle').innerText = "Active Monitoring";
+            document.getElementById('sidebarName').innerText = userProfile.name || "Active User";
+            
+            const sysStatus = document.getElementById('systemStatus');
+            sysStatus.className = "px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] sm:text-xs font-semibold flex items-center gap-2 uppercase tracking-wider shadow-sm";
+            sysStatus.innerHTML = `<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path></svg> Protected`;
+
+            // Safe Browsing Check
+            if (userProfile.age > 0 && userProfile.age <= 10) {
+                const card = document.getElementById('safeBrowsingCard');
+                card.classList.add('bg-emerald-50/50', 'border-emerald-200');
+                document.getElementById('shieldIcon').className = "w-10 h-10 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center shadow-sm";
+                document.getElementById('shieldTitle').innerText = "Strict Filter Active (Age <10)";
+                document.getElementById('shieldTitle').classList.add('text-emerald-800');
+                document.getElementById('shieldDesc').innerText = "Đã tự động chặn các nội dung không phù hợp dựa trên phân tích AI.";
+                addActivityEvent("Kích hoạt bộ lọc Web cấp độ nghiêm ngặt.", "alert");
+            }
+
+            addActivityEvent("AI Profile cấu hình thành công.", "success");
+            logTelemetry(`Profile loaded: Age ${userProfile.age}, Budget ${userProfile.timeRequestedMinutes}m`);
+
+            startTimer(userProfile.timeRequestedMinutes * 60);
+        }
+
+        // Deep Focus Feature
+        function startDeepFocus() {
+            if(confirm("Bắt đầu chế độ Tập trung sâu 25 phút? AI sẽ tạm ẩn và hẹn giờ sẽ đếm ngược.")) {
+                userProfile.timeRequestedMinutes = 25;
+                setupFinished = true;
+                addActivityEvent("Bắt đầu chế độ Pomodoro (Deep Focus).", "info");
+                startTimer(25 * 60);
+                document.getElementById('systemStatus').innerHTML = `Focus Mode`;
+                document.getElementById('systemStatus').className = "px-3 py-1.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-700 text-[10px] sm:text-xs font-semibold flex items-center gap-2 uppercase tracking-wider shadow-sm";
+            }
+        }
+
+        function startTimer(seconds) {
+            totalSeconds = seconds;
+            remainingSeconds = seconds;
+            
+            generateLockScreenMessage(); 
+            
+            if (sessionTimer) clearInterval(sessionTimer);
+            sessionTimer = setInterval(() => {
+                remainingSeconds--;
+                updateTimerDisplay();
+                if (remainingSeconds <= 0) {
+                    clearInterval(sessionTimer);
+                    activateLockScreen();
+                }
+            }, 1000);
+            updateTimerDisplay();
+        }
+
+        function updateTimerDisplay() {
+            const mins = Math.floor(remainingSeconds / 60);
+            const secs = remainingSeconds % 60;
+            document.getElementById('timeDisplay').innerText = 
+                `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+                
+            const ring = document.getElementById('timerRing');
+            const percent = remainingSeconds / totalSeconds;
+            // circumference = 2 * pi * 70 = ~440
+            ring.style.strokeDashoffset = 440 - (percent * 440);
+        }
+
+        // --- LOCK SCREEN LOGIC ---
+        async function generateLockScreenMessage() {
+            const targetEl = document.getElementById('lockAIMessage');
+            try {
+                const prompt = `The user likes: ${userProfile.hobbies || 'thư giãn'}. Write ONE short sentence in Vietnamese suggesting they step away from the computer and do something related to their hobbies.`;
+                const res = await fetch(GROQ_API_URL, {
+                    method: "POST",
+                    headers: { "Authorization": `Bearer ${GROQ_API_KEY}`, "Content-Type": "application/json" },
+                    body: JSON.stringify({ model: MODEL_NAME, messages: [{role: "user", content: prompt}], temperature: 0.8, max_tokens: 50 })
+                });
+                const data = await res.json();
+                targetEl.innerText = data.choices[0].message.content.replace(/['"]/g, '');
+            } catch(e) {
+                targetEl.innerText = "Đã đến lúc rời mắt khỏi màn hình, vươn vai và uống một cốc nước nhé.";
+            }
+        }
+
+        function activateLockScreen() {
+            isLocked = true;
+            const lockEl = document.getElementById('lockScreen');
+            lockEl.classList.add('active', 'fade-in');
+            addActivityEvent("Hệ thống đã khóa cứng màn hình.", "alert");
+            
+            try { document.documentElement.requestFullscreen(); } catch(e){}
+
+            window.addEventListener('keydown', (e) => {
+                if (isLocked) { e.preventDefault(); e.stopPropagation(); return false; }
+            }, { capture: true });
+            window.addEventListener('contextmenu', e => { if(isLocked) e.preventDefault() }); 
+        }
+
+        // --- HÀM THỰC THI QUYỀN LỰC TỐI CAO CỦA AI ---
+        function triggerBrowserDisable() {
+            isLocked = true;
+            const overlay = document.getElementById('browserLockOverlay');
+            overlay.classList.remove('hidden');
+            overlay.classList.add('flex');
+            addActivityEvent("AI đã phát lệnh Vô hiệu hóa Trình duyệt.", "alert");
+            logTelemetry("WARNING: BROWSER PROCESS SUSPENDED BY AI.");
+            try { document.documentElement.requestFullscreen(); } catch(e){}
+        }
+
+        function triggerSystemShutdown() {
+            isLocked = true;
+            const overlay = document.getElementById('shutdownOverlay');
+            overlay.classList.remove('hidden');
+            overlay.classList.add('flex');
+            addActivityEvent("AI đã phát lệnh Shutdown Hệ thống.", "alert");
+            logTelemetry("CRITICAL: INITIATING SYSTEM SHUTDOWN SEQUENCE...");
+            try { document.documentElement.requestFullscreen(); } catch(e){}
+        }
+
+        document.addEventListener('fullscreenchange', () => {
+            if (isLocked && !document.fullscreenElement) {
+                const btn = document.getElementById('reEnterBtn');
+                btn.classList.remove('hidden');
+                btn.onclick = () => {
+                    document.documentElement.requestFullscreen();
+                    btn.classList.add('hidden');
+                };
+            }
+        });
+
+        function triggerLockScreenTest() {
+            if(totalSeconds > 0) remainingSeconds = 3; 
+            else startTimer(3);
+        }
+
+        // Boot
+        window.onload = async () => {
+            logTelemetry("Cocured Web Client v3.0 started.");
+            reconcileBackgroundTime();
+            
+            const typingId = showTypingIndicator();
+            const msg = await fetchGroqResponse("Bắt đầu giao tiếp. Chào tôi bằng tiếng việt.");
+            document.getElementById(typingId).remove();
+            appendMessage('assistant', msg);
+            userInput.focus();
+        };
+    </script>
+</body>
+</html>
